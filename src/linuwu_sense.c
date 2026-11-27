@@ -3953,6 +3953,7 @@ static ssize_t predator_backlight_timeout_show(struct device *dev, struct device
 {
     acpi_status status;
     u64 result;
+    int timeout;
     status = WMI_apgeaction_execute_u64(ACER_WMID_GET_FUNCTION, 0x88401, &result);
     if (ACPI_FAILURE(status))
     {
@@ -3960,21 +3961,26 @@ static ssize_t predator_backlight_timeout_show(struct device *dev, struct device
         return -ENODEV;
     }
     pr_info("backlight_timeout get status: %llu\n", result);
-    return sprintf(buf, "%d\n", result == 0x1E0000080000 ? 1 : result == 0x80000 ? 0
-                                                                                 : -1);
+    if ((result & 0xFFFFFFFFFFULL) == 0x80000)
+        timeout = (result >> 40) & 0xFF;
+    else
+        timeout = -1;
+    return sprintf(buf, "%d\n", timeout);
 }
 
 static ssize_t predator_backlight_timeout_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t count)
 {
     acpi_status status;
     u64 result;
-    u8 val;
-    if (sscanf(buf, "%hhd", &val) != 1)
+    unsigned int val;
+    u64 command;
+    if (sscanf(buf, "%u", &val) != 1)
         return -EINVAL;
-    if ((val != 0) && (val != 1))
+    if (val > 255)
         return -EINVAL;
-    pr_info("bascklight_timeout set value: %d\n", val);
-    status = WMI_apgeaction_execute_u64(ACER_WMID_SET_FUNCTION, val == 1 ? 0x1E0000088402 : 0x88402, &result);
+    pr_info("backlight_timeout set value: %u seconds\n", val);
+    command = val == 0 ? 0x88402 : ((u64)val << 40) | 0x88402;
+    status = WMI_apgeaction_execute_u64(ACER_WMID_SET_FUNCTION, command, &result);
     if (ACPI_FAILURE(status))
     {
         pr_err("Error setting backlight_timeout status: %s\n", acpi_format_exception(status));
@@ -4383,23 +4389,25 @@ static ssize_t per_zoned_rgb_kb_store(struct device *dev, struct device_attribut
     char str_buf[34];
     struct per_zone_color colors;
     char *input_ptr = str_buf;
-    len = min(count, sizeof(str_buf) - 1);
-    strncpy(str_buf, buf, len);
-    if (str_buf[len - 1] == '\n')
-    {
-        str_buf[len - 1] = '\0';
-    }
-    else
-    {
-        str_buf[len] = '\0';
-    }
+    if (!count || count >= sizeof(str_buf))
+        return -EINVAL;
+
+    len = count;
+    memcpy(str_buf, buf, len);
+    if (len && str_buf[len - 1] == '\n')
+        len--;
+    if (len && str_buf[len - 1] == '\r')
+        len--;
+    str_buf[len] = '\0';
 
     acpi_status status;
 
-    /* zone1,zone2,zone3,zone4 */
-
-    while ((token = strsep(&input_ptr, ",")) && i < 4)
+    /* Parse exactly zone1,zone2,zone3,zone4,brightness. */
+    while (i < 4)
     {
+        token = strsep(&input_ptr, ",");
+        if (!token)
+            return -EINVAL;
         if (strlen(token) != 6)
         {
             pr_err("Invalid rgb length: %s (%lu) (must be 3 bytes)\n", token, strlen(token));
@@ -4413,7 +4421,9 @@ static ssize_t per_zoned_rgb_kb_store(struct device *dev, struct device_attribut
         i++;
     }
 
-    if (!token || kstrtoint(token, 10, &colors.brightness) || colors.brightness < 0 || colors.brightness > 100)
+    token = strsep(&input_ptr, ",");
+    if (!token || input_ptr || kstrtoint(token, 10, &colors.brightness) ||
+        colors.brightness < 0 || colors.brightness > 100)
     {
         pr_err("Invalid brightness value.\n");
         return -EINVAL;

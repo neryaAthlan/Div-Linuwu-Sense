@@ -168,8 +168,11 @@ validate_value() {
 				[ "$v" -le 100 ] || die "fan-speed values must be 0-100 (0 = auto)"
 			done
 			;;
-		battery-limiter|battery-calibration|backlight-timeout|boot-animation-sound|lcd-override)
+		battery-limiter|battery-calibration|boot-animation-sound|lcd-override)
 			printf '%s' "$value" | grep -Eq '^[01]$' || die "$name takes 0 or 1"
+			;;
+		backlight-timeout)
+			printf '%s' "$value" | grep -Eq '^[0-9]+$' && [ "$value" -le 255 ] || die "backlight-timeout takes 0 (disabled) or 1-255 seconds"
 			;;
 		usb-charging)
 			printf '%s' "$value" | grep -Eq '^(0|10|20|30)$' || die "usb-charging takes 0, 10, 20 or 30"
@@ -460,7 +463,7 @@ ${BOLD}Settings${RESET}
   battery-limiter      0|1
   battery-calibration  0|1  (1 starts a full charge/drain cycle)
   usb-charging         0|10|20|30
-  backlight-timeout    0|1
+  backlight-timeout    0 (disabled) or 1-255 seconds
   boot-animation-sound 0|1
   lcd-override         0|1
   four-zone-mode       mode,speed,brightness,direction,r,g,b

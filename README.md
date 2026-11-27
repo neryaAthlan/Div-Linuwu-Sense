@@ -1,344 +1,153 @@
-# Unofficial Linux Kernel Module for Acer Gaming RGB Keyboard Backlight and Turbo Mode (Acer Predator , Nitro)
-> **This fork adds support for the Acer Nitro V16S (ANV16S-71)** on top of upstream [0x7375646F/Linuwu-Sense](https://github.com/0x7375646F/Linuwu-Sense). See [Supported Models](#-supported-models).
+<div align="center">
 
-The code base is still in its early stages, as I’ve just started working on developing this kernel module. It's a bit messy at the moment, but I’m hopeful that, with your help, we can collaborate to improve its structure and make it more organized over time.
+# Div-Linuwu-Sense
 
-Inspired by [acer-predator-turbo](https://github.com/JafarAkhondali/acer-predator-turbo-and-rgb-keyboard-linux-module), which has a similar goal, this project was born out of my own challenges. I faced issues detecting the Turbo key and ended up using [acer_wmi](https://github.com/torvalds/linux/blob/master/drivers/platform/x86/acer-wmi.c), but it lacked key features like RGB , custom fan support, battery limiter, and more. As a result, I decided to implement these missing features in my own project.
+**Acer Nitro and Predator hardware controls for Linux**
 
-## 🚀 Installation
-To begin, identify your current kernel version:
-```bash
-uname -r
+Fan speeds · Thermal profiles · Four-zone RGB · Battery charge limits
+
+[Get started](#install) · [Nitro V 16S support](#acer-nitro-v-16s-anv16s-71) · [Command reference](#command-reference) · [Modern DAMX](https://github.com/neryaAthlan/modern-damx)
+
+</div>
+
+Div-Linuwu-Sense is an unofficial Linux kernel module that exposes Acer laptop
+controls through ACPI/WMI and sysfs. This fork adds a model entry for the
+**Acer Nitro V 16S (ANV16S-71)** and a management script that can register the
+module with DKMS for kernel upgrades. [Upstream Linuwu Sense](https://github.com/0x7375646F/Linuwu-Sense)
+
+Use the script for terminal control, or pair the driver with the native Rust
+and GTK app for live monitoring and a boot preset. [Modern DAMX](https://github.com/neryaAthlan/modern-damx)
+
+## Install
+
+The fork supports both platform profile APIs used by Linux 6.12 and newer.
+The ANV16S-71 was verified on Debian 13 with Linux 6.12.115. You need the
+headers for the kernel you are running.
+
+**Debian or Ubuntu**
+
+```sh
+sudo apt install build-essential git dkms "linux-headers-$(uname -r)"
 ```
 
-Install the appropriate Linux headers based on your kernel version. The module handles both the old and new platform-profile APIs, so kernel 6.12 and newer are supported; it has been verified on Debian 13 with kernel 6.12.115 on an ANV16S-71.
-For Arch Linux:
-```bash
-sudo pacman -S linux-headers
-```
-For Debian / Ubuntu:
-```bash
-sudo apt install linux-headers-$(uname -r)
-```
-Next, clone the repository and install the module:
-```bash
+**Arch Linux**
+
+Install `base-devel`, `git`, `dkms`, and the headers for your kernel.
+For the standard Arch kernel, the headers package is `linux-headers`.
+For `linux-lts`, use `linux-lts-headers`.
+
+**Build and load the module**
+
+```sh
 git clone https://github.com/neryaAthlan/Div-Linuwu-Sense.git
 cd Div-Linuwu-Sense
 sudo ./linuwu-sense.sh install
+./linuwu-sense.sh status
 ```
-The script builds the module, removes the current `acer_wmi` module, loads the patched one, and sets up loading at boot, the shutdown unit and the `linuwu_sense` group permissions. When DKMS is installed, it also registers the module with DKMS so **it is rebuilt automatically after every kernel upgrade**.
 
-To Uninstall:
-```bash
+The installer builds the module, switches the Acer WMI device from the stock
+`acer_wmi` driver to `linuwu_sense`, configures loading at boot and unloading
+at shutdown, and sets up group access where supported. Log out and back in
+if the installer added your user to the `linuwu_sense` group.
+
+> This module uses reverse engineered firmware calls. Controls vary by Acer
+> model. With Secure Boot enabled, the module must be signed with a key
+> trusted by your machine.
+
+### Kernel upgrades and removal
+
+With DKMS installed, the script registers `linuwu_sense/1.0.0` so the module
+can be rebuilt automatically when a new kernel and its headers are installed.
+Run the installer again after updating the source checkout to refresh the
+source that DKMS builds. Without DKMS, the script installs for the running
+kernel only.
+
+```sh
+dkms status -m linuwu_sense
 sudo ./linuwu-sense.sh uninstall
 ```
 
-The `Makefile` still works and does the same steps by hand, but installs for the running kernel only (no DKMS rebuilds):
-```bash
-make install
-make uninstall
-```
-> **⚠️ Warning!**
-> ## Use at your own risk! This driver is independently developed through reverse engineering the official PredatorSense app, without any involvement from Acer. It interacts with low-level WMI methods, which may not be tested across all models.
+The uninstall command removes the fork's installation and restores
+`acer_wmi`. If you prefer manual builds, the Makefile also offers `make`,
+`make install`, and `make uninstall`, without DKMS registration.
 
-## 🧰 Module Management
-`linuwu-sense.sh` manages the module and exposes its settings without typing the long sysfs paths. `status`, `get` and `set` work without root for group-writable settings; the other commands ask for sudo.
+## Acer Nitro V 16S (ANV16S-71)
 
-| Command | Description |
+The driver matches this model through DMI and exposes the NitroSense v4
+layout under `nitro_sense`, along with the `four_zoned_kb` attributes.
+
+| Control | Observed behavior |
 | --- | --- |
-| `install` | Build and install for the running kernel, then load it |
-| `uninstall` | Unload, remove the module and all configuration it added |
-| `reinstall` | `uninstall` followed by `install` |
-| `reload` | Reload the module and re-apply permissions |
-| `build` / `clean` | Build only / remove build artifacts |
-| `status` | Kernel, headers, install, DKMS, service, group and current settings |
-| `get <setting>` | Print a setting |
-| `set <setting> <value>` | Change a setting |
+| **Thermal profiles** | The firmware reports `low-power`, `quiet`, `balanced`, `balanced-performance`, and `performance` (Turbo). On battery it rejects Quiet, Balanced Performance, and Turbo. |
+| **CPU and GPU fans** | Manual and automatic speeds work. Live RPM is available through hwmon as `fan1_input` and `fan2_input`. |
+| **Battery** | The 80% charge limit and USB charging controls work. The calibration state can be read. A full calibration cycle has not been exercised. |
+| **Keyboard timeout** | Reads and writes an idle duration. Use `0` to disable it or `1`–`255` for seconds. Use `30` for a 30-second timeout. |
+| **Four-zone RGB** | The driver exposes WMI RGB attributes. On the tested ENEK5130 keyboard, use Modern DAMX's direct HID path for visible per-zone colors and boot restoration. |
+| **Boot sound and LCD** | Boot sound can be read and changed. LCD override accepts writes but reads back as `-1` on this model. |
 
-```bash
-sudo ./linuwu-sense.sh install
-./linuwu-sense.sh status
-sudo ./linuwu-sense.sh set platform-profile performance
-./linuwu-sense.sh get fan-speed
-```
+Per-key RGB is outside this driver's four-zone interface. The dedicated
+NitroSense launch button produced no input event on the tested ANV16S-71 and
+is unavailable for remapping with this setup.
 
-Settings available through `get`/`set`: `platform-profile`, `fan-speed`, `battery-limiter`, `battery-calibration`, `usb-charging`, `backlight-timeout`, `boot-animation-sound`, `lcd-override`, `four-zone-mode`, `per-zone-mode`. Values are validated before they are written. Settings that are root-only on your model (for example `backlight_timeout` on the ANV16S-71) still work, but ask for sudo.
+If you previously set `enable_all=1` or `nitro_v4=1` for this laptop, remove
+those specific options from the relevant file in `/etc/modprobe.d/` and
+reload the module. Those overrides bypass the native DMI match and its
+firmware profile detection.
 
-### Rebuilding after kernel upgrades (DKMS)
-When the `dkms` package is installed, `install` registers the source as `linuwu_sense/1.0.0` with DKMS and installs the module into `/lib/modules/<kernel>/updates/dkms/`. Debian and Arch run DKMS from their kernel post-install hooks, so a new kernel gets the module rebuilt and installed automatically; no reinstall is needed after an upgrade.
-
-```bash
-dkms status -m linuwu_sense   # e.g. linuwu_sense/1.0.0, 6.12.116+deb13-amd64, x86_64: installed
-```
-
-Re-running `sudo ./linuwu-sense.sh install` refreshes the source DKMS builds from, which is what you need after pulling new driver changes. Without DKMS, the script falls back to copying the `.ko` for the running kernel only and prints a warning.
-
-## 💻 Supported Models
-Model support is selected by a DMI match in `acer_quirks[]` inside `src/linuwu_sense.c`. Laptops without a matching entry fall back to the generic Nitro/Predator quirks.
-
-### Acer Nitro V16S (ANV16S-71)
-The **ANV16S-71** uses the `nitro_v4` and `four_zone_kb` quirks, the same combination as the Nitro AN16-41, AN16-43 and AN517-54. Because the `nitro_v4` quirk is used, the driver creates the **`nitro_sense`** directory (NitroSense v4 layout) instead of `predator_sense`, and it exposes the full feature set normally reserved for Predator laptops.
-
-| Feature | Status on ANV16S-71 (verified) |
-| --- | --- |
-| Thermal (platform) profiles | ✅ Works. The firmware reports all five: `low-power`, `quiet`, `balanced`, `balanced-performance`, `performance` (Turbo, the max). Reading and switching profiles works; `quiet`, `balanced-performance` and `performance` are rejected while running on battery, matching PredatorSense. |
-| `nitro_sense/fan_speed` | ✅ Read/write. Fan RPM is also exposed through `hwmon` (`fan1_input`, `fan2_input`). |
-| `nitro_sense/battery_limiter` | ✅ Read/write. |
-| `nitro_sense/battery_calibration` | ✅ Reads correctly. Not exercised, since starting a calibration drains the battery. |
-| `nitro_sense/usb_charging` | ✅ Read/write. |
-| `nitro_sense/backlight_timeout` | ✅ Read/write (root only). |
-| `nitro_sense/boot_animation_sound` | ✅ Read/write (root only). |
-| `nitro_sense/lcd_override` | ⚠️ Writable, but the state read-back reports `-1` (unrecognized) on this model. |
-| Four-zone keyboard RGB | ✅ `four_zoned_kb/four_zone_mode` and `four_zoned_kb/per_zone_mode` both read/write, and the state is restored on reload/reboot. |
-| Per-key RGB | ❌ Not supported (the keyboard is four-zone). |
-
-To verify the module picked up your model:
-```bash
-cat /sys/class/dmi/id/product_name   # should print: Nitro ANV16S-71
-sudo dmesg | grep -i -e "Detected model type" -e "Linuwu-Sense" -e "thermal profiles"
+```sh
+cat /sys/class/dmi/id/product_name
+sudo journalctl -k -b -g 'linuwu_sense|thermal profiles'
 ls /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/
 ```
-The directory listing should contain `nitro_sense` and `four_zoned_kb`, and the log should show `Detected model type: Nitro ANV16S-71` followed by the five detected profiles.
 
-On this model, the install (script or `make install`) grants group write access (via `/etc/tmpfiles.d/linuwu_sense.conf`) to `fan_speed`, `battery_limiter`, `battery_calibration` and `usb_charging`; `backlight_timeout`, `boot_animation_sound` and `lcd_override` are writable by root only, so use `sudo` for those.
-
-> **Upgrading from an older build?** If you previously forced this laptop to work with `options linuwu_sense enable_all=1` or `options linuwu_sense nitro_v4=1` in `/etc/modprobe.d/`, remove those options. They bypass the DMI table entirely (`find_quirks()` returns before matching the model), so the ANV16S-71 entry is never used and the profiles get force-enabled instead of read from the firmware. The model is now detected on its own:
-> ```bash
-> sudo rm -f /etc/modprobe.d/linuwu_sense.conf /etc/modprobe.d/linuwu-sense.conf
-> sudo modprobe -r linuwu_sense && sudo modprobe linuwu_sense
-> ```
-
-> **Note:** Every example below is written with the `predator_sense` path. On the ANV16S-71 (and other Nitro models using `nitro_v4`), replace `predator_sense` with `nitro_sense` in those paths, for example:
-> ```bash
-> echo 1 | sudo tee /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/nitro_sense/battery_limiter
-> echo 50,70 | sudo tee /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/nitro_sense/fan_speed
-> ```
-
-## 🛠️ Usage
-# Example Usage and Configuration
-
-Thermal profiles can be easily switched with a single click! 😎 For battery mode, you can choose between Eco and Balanced, while when plugged into AC, you have the options for Quiet, Balanced, Performance, and Turbo. ⚡💻 Each profile will be different for battery and AC, and the thermal and fan settings will automatically adjust based on your current power source. Customize it to fit your preferences! 🌟
-
----
-
-For **Predator** laptops, the following path is used: `/sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/predator_sense`
-
-For **Nitro** laptops, the following path is used: `/sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/nitro_sense`
-
-predator_sense – This directory includes all the features, excluding the custom boot logo functionality.
-four_zoned_kb – If your keyboard is four-zoned, this directory provides support for it. Unfortunately, there is no support for per-key RGB keyboards.
-Here is how to interact with the Virtual Filesystems (VFS) mounted in this path:
-
-### **0. Thermal Profiles (Nitro users especially who don't have switch key) 🚀**
-
-Some acer nitro laptops don't come up with the thermal profile switch button in this case we manually need to set it:
-
-To probe the current thermal profile:
-
-`cat /sys/firmware/acpi/platform_profile`
-
-To check the supported thermal profile:
-
-`cat /sys/firmware/acpi/platform_profile_choices`
-
-To switch the platform profile:
-
-`echo balanced | sudo tee /sys/firmware/acpi/platform_profile`
-
-Replace the balanced with the supported profile you have.
-
-#### **1. Backlight Timeout ⏰**
-
-This feature turns off the keyboard RGB after 30 seconds of idle mode.
-
-- **0** – Disabled
-- **1** – Enabled
-
-To check the current status, use:
-
-`cat /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/predator_sense/backlight_timeout`
-
-To change the state, use:
-
-`echo 1 | sudo tee /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/predator_sense/backlight_timeout`
-
----
-
-#### **2. Battery Calibration 🔋**
-
-This function calibrates your battery to provide a more accurate percentage reading. It involves charging the battery to 100%, draining it to 0%, and recharging it back to 100%. **Do not unplug the laptop from AC power during calibration.**
-
-- **1** – Start calibration
-- **0** – Stop calibration
-
-To check the current status:
-
-`cat /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/predator_sense/battery_calibration`
-
-To change the state:
-
-`echo 1 | sudo tee /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/predator_sense/battery_calibration`
-
----
-
-#### **3. Battery Limiter ⚡**
-
-Limits battery charging to 80%, preserving battery health for laptops primarily used while plugged into AC power.
-
-- **1** – Enabled
-- **0** – Disabled
-
-To check the current status:
-
-`cat /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/predator_sense/battery_limiter`
-
-To change the state:
-
-`echo 1 | sudo tee /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/predator_sense/battery_limiter`
-
----
-
-#### **4. Boot Animation Sound 🎶**
-
-Enables or disables custom boot animation and sound.
-
-- **1** – Enabled
-- **0** – Disabled
-
-To check the current status:
-
-`cat /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/predator_sense/boot_animation_sound`
-
-To change the state:
-
-`echo 0 | sudo tee /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/predator_sense/boot_animation_sound`
-
----
-
-#### **5. Fan Speed  🌬️**
-
-Controls the CPU and GPU fan speeds.
-
-- **0** – Auto
-- **1** – Minimum fan speed (not recommended)
-- **100** – Maximum fan speed
-- Other values like **50, 55, 70** can be set according to your preference.
-
-Example (set CPU to 50 and GPU to 70):
-
-`echo 50,70 | sudo tee /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/predator_sense/fan_speed`
-
----
-
-#### **6. LCD Override 🖥️**
-
-Reduces LCD latency and minimizes ghosting.
-
-- **1** – Enabled
-- **0** – Disabled
-
-To check the current status:
-
-`cat /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/predator_sense/lcd_override`
-
-To change the state:
-
-`echo 1 | sudo tee /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/predator_sense/lcd_override`
-
----
-
-#### **7. USB Charging ⚡**
-
-Allows the USB charging port to provide power even when the laptop is off.
-
-- **0** – Disabled
-- **10** – Provides power until battery reaches 10%
-- **20** – Provides power until battery reaches 20%
-- **30** – Provides power until battery reaches 30%
-
-To check the current status:
-
-`cat /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/predator_sense/usb_charging`
-
-To change the state:
-
-`echo 20 | sudo tee /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/predator_sense/usb_charging`
-
----
-## 💻 Keyboard Configuration 
-### **Directory: `four_zoned_kb`**
-
-The `four_zoned_kb` directory contains two Virtual File Systems (VFS) that control the RGB backlight behavior of the four-zone keyboard:
-
-1. **`four_zone_mode`**
-2. **`per_zone_mode`**
-
-#### **1. Per-Zone Mode (`per_zone_mode`) 🎨**
-
-This mode allows you to set a specific RGB color for each of the four keyboard zones individually. Each zone is represented by an RGB value in hexadecimal format (e.g., `4287f5` where `42` is Red, `87` is Green, and `f5` is Blue).
-
-- **Parameters:**
-    
-    - The `per_zone_mode` file accepts four parameters, one for each zone, separated by commas.
-    - The `per_zone_mode` also accepts brightness value.
-    - Each parameter represents the RGB value for a specific zone in the format `RRGGBB`.
-- **Example:**
-
-To set all four zones to the same color (`4287f5`) and brightness to full:
-
-`echo 4287f5,4287f5,4287f5,4287f5,100 | sudo tee /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/four_zoned_kb/per_zone_mode`
-
-To set each zone with unique colors:
-
-`echo 4287f5,ff5733,33ff57,ff33a6,100 | sudo tee /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/four_zoned_kb/per_zone_mode`
-
-When reading (`cat`) the `per_zone_mode` file, the current color values for each zone are displayed in the format:
-
-`4287f5,4287f5,4287f5,4287f5,100`
-
-This indicates the current RGB color for each of the four zones.
-
-### **Four-Zone Mode (`four_zone_mode`) ✨**
-
-The `four_zone_mode` controls advanced RGB effects for your keyboard, requiring seven parameters:
-
-- **Parameters:**
-    
-    - **Mode (0-7):** Lighting effect type (e.g., static, breathing, wave).
-    - **Speed (0-9):** Speed of the effect (if applicable).
-    - **Brightness (0-100):** Intensity of the lighting effect.
-    - **Direction (1-2):** Direction of the effect (1 = right to left, 2 = left to right).
-    - **Red (0-255), Green (0-255), Blue (0-255):** RGB color values.
-- **Modes:**
-    
-    - **0:** Static Mode – Fixed color, no animation.
-    - **1:** Breathing Mode – Color fades in and out.
-    - **2:** Neon Mode – Neon glow effect, fixed color (black), direction ignored.
-    - **3:** Wave Mode – Wave-like effect, color transitions across the keyboard.
-    - **4:** Shifting Mode – Shifting light effect, full control over speed, direction, and color.
-    - **5:** Zoom Mode – Zoom effect, direction ignored.
-    - **6:** Meteor Mode – Meteor-like effect, direction ignored.
-    - **7:** Twinkling Mode – Twinkling light effect, direction ignored.
-- **Example Command:**
-    
-    Set to **Neon Mode** with speed 1, full brightness, and top-to-bottom direction:
-    
-    `echo 3,1,100,2,0,0,0 | sudo tee /sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/four_zoned_kb/four_zone_mode`
-    
-    **Explanation:**
-    
-    - `3`: Neon Mode
-    - `1`: Speed (1)
-    - `100`: Full brightness
-    - `2`: Direction (top to bottom)
-    - `0`: Red (black for Neon)
-    - `0`: Green (black for Neon)
-    - `0`: Blue (black for Neon)
- 
-The thermal and fan profiles will be saved and loaded on each reboot, ensuring that the settings remain persistent across restarts.
-## GUI:
-- [Div Acer Manager Max By PXDiv](https://github.com/PXDiv/Div-Acer-Manager-Max)
-
-## License
-GNU General Public License v3
-
+## Command reference
+
+Use `status` to see the loaded module and detected settings. Run a write
+with `sudo` if the attribute is root-only on your model. On the ANV16S-71,
+this includes the keyboard timeout, boot sound, and LCD override.
+
+```sh
+./linuwu-sense.sh status
+./linuwu-sense.sh get fan-speed
+sudo ./linuwu-sense.sh set fan-speed 50,70
+sudo ./linuwu-sense.sh set fan-speed 0,0
+sudo ./linuwu-sense.sh set backlight-timeout 60
+```
+
+| Setting | Value |
+| --- | --- |
+| `platform-profile` | A choice listed in `/sys/firmware/acpi/platform_profile_choices`. |
+| `fan-speed` | CPU and GPU percentages, `0`–`100`. Use `0` to return a fan to automatic control. |
+| `battery-limiter` | `1` to enable the 80% charge limit, `0` to disable it. |
+| `battery-calibration` | `1` to start a full charge and discharge cycle, `0` to stop it. Keep AC power connected during calibration. |
+| `usb-charging` | `0` disables charging while the laptop is off. `10`, `20`, or `30` sets the battery percentage at which it cuts off. |
+| `backlight-timeout` | `0` disables the idle timeout. `1`–`255` sets the delay in seconds. |
+| `boot-animation-sound`, `lcd-override` | `1` to enable, `0` to disable. |
+| `per-zone-mode` | Four six-digit RGB colors and brightness from `0` to `100`. |
+| `four-zone-mode` | `mode,speed,brightness,direction,r,g,b` on hardware that supports WMI lighting effects. |
+
+On models where WMI controls the LEDs, set each zone independently or choose
+a firmware effect:
+
+```sh
+sudo ./linuwu-sense.sh set per-zone-mode 4287f5,ff5733,33ff57,ffffff,80
+sudo ./linuwu-sense.sh set four-zone-mode 3,1,80,2,0,0,0
+```
+
+Effect IDs are `0` Static, `1` Breathing, `2` Neon, `3` Wave,
+`4` Shifting, `5` Zoom, `6` Meteor, and `7` Twinkling. Speed is
+`0`–`9`, brightness is `0`–`100`, and RGB channels are `0`–`255`.
+Wave and Shifting use direction `1` or `2`.
+
+The sysfs base is `/sys/module/linuwu_sense/drivers/platform:acer-wmi/acer-wmi/`.
+Model controls appear under `nitro_sense` or `predator_sense`, while the
+RGB attributes appear under `four_zoned_kb` when offered. The management
+script discovers the model directory automatically. It also provides
+`build`, `clean`, `reload`, and `reinstall` commands.
+
+## Credits
+
+This fork is maintained by Nerya Athlan and builds on Linuwu Sense, Linux's
+Acer WMI driver, and earlier Acer RGB work. [Linuwu Sense](https://github.com/0x7375646F/Linuwu-Sense) · [Acer Predator Turbo and RGB module](https://github.com/JafarAkhondali/acer-predator-turbo-and-rgb-keyboard-linux-module) · [Original DAMX](https://github.com/PXDiv/Div-Acer-Manager-Max)
+
+[GNU General Public License v3.0](LICENSE)
